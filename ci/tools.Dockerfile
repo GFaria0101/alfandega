@@ -24,10 +24,12 @@ RUN set -eux; get() { curl -fsSL --retry 5 -o "$2" "$1"; }; \
     get "https://releases.hashicorp.com/terraform/$TERRAFORM/terraform_${TERRAFORM}_SHA256SUMS" terraform.sum; \
     grep "_linux_$TARGETARCH.zip" terraform.sum | sha256sum -c; \
     unzip -q "terraform_${TERRAFORM}_linux_$TARGETARCH.zip" terraform -d /out; \
-    get "https://github.com/istio/istio/releases/download/$ISTIO/istioctl-$ISTIO-linux-$TARGETARCH.tar.gz" "istioctl-$ISTIO-linux-$TARGETARCH.tar.gz"; \
-    get "https://github.com/istio/istio/releases/download/$ISTIO/istioctl-$ISTIO-linux-$TARGETARCH.tar.gz.sha256" istio.sum; \
+    get "https://github.com/istio/istio/releases/download/$ISTIO/istio-$ISTIO-linux-$TARGETARCH.tar.gz" "istio-$ISTIO-linux-$TARGETARCH.tar.gz"; \
+    get "https://github.com/istio/istio/releases/download/$ISTIO/istio-$ISTIO-linux-$TARGETARCH.tar.gz.sha256" istio.sum; \
     sha256sum -c istio.sum; \
-    tar -xzf "istioctl-$ISTIO-linux-$TARGETARCH.tar.gz" -C /out istioctl; \
+    tar -xzf "istio-$ISTIO-linux-$TARGETARCH.tar.gz" -C /tmp; \
+    mv "istio-$ISTIO/bin/istioctl" /out/; \
+    mv "istio-$ISTIO/manifests/charts" /charts; \
     chmod 755 /out/*
 
 FROM docker:29-cli AS docker
@@ -38,6 +40,8 @@ RUN pip install --no-cache-dir --root-user-action=ignore PyYAML==6.0.5
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/
 COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/docker/cli-plugins
 COPY --from=download /out/ /usr/local/bin/
+# The public Istio chart repository answers 403 since its Google Cloud project was deleted. The release has the same charts.
+COPY --from=download /charts /opt/istio
 WORKDIR /work
 
 FROM jenkins/jenkins:lts-jdk21 AS jenkins

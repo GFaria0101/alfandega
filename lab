@@ -150,12 +150,12 @@ cluster() {
   cluster_secrets
   log "Istio"
   tools bash -euo pipefail -c '
-    charts=https://istio-release.storage.googleapis.com/charts
-    helm upgrade --install istio-base base --repo $charts --version 1.32.2 -n istio-system --create-namespace --wait >/dev/null
-    helm upgrade --install istiod istiod --repo $charts --version 1.32.2 -n istio-system --wait \
+    helm upgrade --install istio-base /opt/istio/base -n istio-system --create-namespace --wait >/dev/null
+    helm upgrade --install istiod /opt/istio/istio-control/istio-discovery -n istio-system --wait --timeout 5m \
+      --set global.hub=docker.io/istio,global.tag=1.32.2 \
       --set resources.requests.cpu=100m,resources.requests.memory=256Mi \
       --set global.proxy.resources.requests.cpu=10m,global.proxy.resources.requests.memory=48Mi >/dev/null
-    helm upgrade --install istio-ingress gateway --repo $charts --version 1.32.2 -n istio-ingress --wait \
+    helm upgrade --install istio-ingress /opt/istio/gateway -n istio-ingress --wait --timeout 5m \
       --set service.type=NodePort,autoscaling.enabled=false \
       --set-json "service.ports=[{\"name\":\"https\",\"port\":443,\"targetPort\":443,\"nodePort\":30443}]" >/dev/null
   '
