@@ -47,7 +47,7 @@ pipeline {
                         smoke(['version', env.VERSION], true)
                         smoke(['flow'], true)
                         gitops('canary', env.VERSION, '25')
-                        smoke(['share', env.VERSION])
+                        smoke(['share', env.VERSION, '25'])
                     } catch (failure) {
                         gitops('abort')
                         throw failure

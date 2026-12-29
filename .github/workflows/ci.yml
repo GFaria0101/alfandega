@@ -1,0 +1,43 @@
+name: ci
+on:
+  push: {branches: [main]}
+  pull_request:
+  workflow_dispatch:
+permissions: {contents: read}
+concurrency: {group: "ci-${{ github.ref }}", cancel-in-progress: true}
+
+# The same commands as on a laptop and in the Jenkinsfile, on clean machines and in parallel.
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        command: [test, lint, groovy, kics, aws, aws production]
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./lab ${{ matrix.command }}
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./lab up
+      - run: ./lab e2e
+      - if: failure()
+        run: docker compose logs --tail 100
+
+  kubernetes:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: ./lab cluster
+      - run: ./lab mesh
+      - if: failure()
+        run: |
+          ./lab tools kubectl get applications,pods -A
+          ./lab tools kubectl describe applications -n argocd | tail -60
+          ./lab tools kubectl logs -n alfandega -l app.kubernetes.io/part-of=alfandega --all-containers --tail 40

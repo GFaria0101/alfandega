@@ -5,7 +5,7 @@
   e2e.py submit COUNT FILE    submit declarations and write their ids to FILE
   e2e.py wait FILE            fail unless all of them get assessed
   e2e.py version VERSION      wait until VERSION answers
-  e2e.py share VERSION        print the share of requests VERSION answers, and fail on any error
+  e2e.py share VERSION WEIGHT fail unless VERSION answers WEIGHT % of the requests, without errors
   e2e.py telemetry URL        fail unless metrics and logs reached the Datadog intake at URL
 
 Environment: BASE_URL, API_KEY, and optionally CA_FILE and EXTRA_HEADER ("name: value").
@@ -105,9 +105,18 @@ def wait_for_version(http: httpx.Client, version: str) -> None:
     print(f"ok  {version} is serving")
 
 
-def share(http: httpx.Client, version: str, requests: int = 300) -> None:
+def share(http: httpx.Client, version: str, weight: int, requests: int = 300) -> None:
+    """Wait for the split to start, then measure it. An error in any request fails the check."""
+    deadline = time.monotonic() + 120
+    while expect(http.get("/healthz"), 200, "Health")["version"] != version:
+        assert time.monotonic() < deadline, f"{version} never received ordinary traffic"
+        time.sleep(0.2)
     answers = [expect(http.get("/healthz"), 200, "Health")["version"] for _ in range(requests)]
-    print(f"ok  {requests} requests, no errors, {100 * answers.count(version) / requests:.0f}% answered by {version}")
+    measured = 100 * answers.count(version) / requests
+    # Four standard deviations: a correct split fails about once in 16,000 runs.
+    margin = 400 * (weight / 100 * (1 - weight / 100) / requests) ** 0.5
+    assert abs(measured - weight) <= margin, f"{version} answered {measured:.0f}%, expected {weight}%"
+    print(f"ok  {requests} requests, no errors, {measured:.0f}% answered by {version} (weight {weight}%)")
 
 
 def payloads(http: httpx.Client, endpoint: str) -> str:
@@ -153,9 +162,9 @@ def main() -> None:
         case ["version", version]:
             with client() as http:
                 wait_for_version(http, version)
-        case ["share", version]:
+        case ["share", version, weight]:
             with client() as http:
-                share(http, version)
+                share(http, version, int(weight))
         case ["telemetry", url]:
             telemetry(url)
         case _:
