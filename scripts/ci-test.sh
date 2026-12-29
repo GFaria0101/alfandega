@@ -28,7 +28,7 @@ docker create --name "$id-run" --network "$id" \
     --junitxml=reports/junit.xml --cov --cov-report=term --cov-report=xml:reports/coverage.xml' >/dev/null
 status=0
 docker start -a "$id-run" || status=$?
-rm -rf reports
-docker cp "$id-run:/srv/reports" reports >/dev/null 2>&1 || mkdir -p reports
+mkdir -p reports
+docker cp "$id-run:/srv/reports/." reports >/dev/null 2>&1 || true
 docker rmi "$id" >/dev/null 2>&1 || true
 exit $status

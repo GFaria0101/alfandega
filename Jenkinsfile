@@ -24,13 +24,14 @@ pipeline {
                 stage('Infrastructure code') {
                     steps { sh 'scripts/lint-infra.sh' }
                 }
+                stage('Checkmarx') {
+                    steps { script { scan.kics(); scan.checkmarx() } }
+                }
             }
         }
-        stage('Inspect') {
-            stages {
-                stage('SonarQube') { steps { script { scan.sonarqube(env.VERSION) } } }
-                stage('Checkmarx') { steps { script { scan.kics(); scan.checkmarx() } } }
-            }
+        // After the tests, because it reads their coverage report.
+        stage('SonarQube') {
+            steps { script { scan.sonarqube(env.VERSION) } }
         }
         stage('Publish') {
             when { branch 'main' }

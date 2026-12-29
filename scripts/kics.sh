@@ -21,5 +21,6 @@ status=0
 docker start -a "$name" || status=$?
 mkdir -p reports
 docker cp "$name:/tmp/results.json" reports/kics.json >/dev/null
-jq -r '.queries[] | "\(.severity)\t\(.query_name)\t\(.files[] | "\(.file_name):\(.line)")"' reports/kics.json | sed 's,\.\./src/,,; s,/src/,,'
+# The complete list, with LOW and INFO, is in reports/kics.json.
+jq -r '.queries[] | select(.severity | IN("CRITICAL", "HIGH", "MEDIUM")) | "\(.severity)\t\(.query_name)\t\(.files[] | "\(.file_name):\(.line)")"' reports/kics.json | sed 's,\.\./src/,,; s,/src/,,'
 exit $status

@@ -7,7 +7,7 @@ def call(List<String> arguments, boolean canary = false) {
     withCredentials([string(credentialsId: 'api-key', variable: 'API_KEY')]) {
         withEnv(["E2E=${arguments.join(' ')}", "EXTRA_HEADER=${canary ? 'x-canary: always' : ''}"]) {
             sh '''
-                gateway=$(getent hosts "$GATEWAY_NODE" | cut -d' ' -f1)
+                gateway=$(getent ahostsv4 "$GATEWAY_NODE" | awk '{ print $1; exit }')
                 docker build --quiet --target test --tag alfandega-e2e:ci . >/dev/null
                 name=alfandega-e2e-$$
                 trap 'docker rm -f $name >/dev/null' EXIT
