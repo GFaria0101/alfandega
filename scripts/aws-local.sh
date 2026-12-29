@@ -35,4 +35,15 @@ if unexpected=$(grep -Ev "$known" <<<"$changes" | grep .); then
   exit 1
 fi
 echo "ok  the second plan only has the known gaps of the emulator ($(grep -c . <<<"$changes"))"
-terraform destroy -auto-approve -no-color "${variables[@]}" | grep -E '^(Destroy|Error)'
+
+if [[ $environment == production ]]; then
+  # The database is protected, so destroying production must fail. The emulator is thrown away with its container.
+  if terraform destroy -auto-approve "${variables[@]}" >destroy.log 2>&1; then
+    echo "production was destroyed: deletion protection is missing" >&2
+    exit 1
+  fi
+  grep -q 'deleting RDS DB Instance' destroy.log || { tail -20 destroy.log >&2; exit 1; }
+  echo "ok  production refuses to be destroyed"
+else
+  terraform destroy -auto-approve -no-color "${variables[@]}" | grep -E '^(Destroy|Error)'
+fi
