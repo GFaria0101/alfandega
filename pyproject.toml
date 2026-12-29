@@ -1,0 +1,20 @@
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+src = ["app", "app/tests", "scripts"]
+extend-exclude = ["ci/library"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "B", "UP", "S", "SIM"]
+# S101: asserts belong in tests. S310: jfrog.py checks the URL scheme itself.
+per-file-ignores = {"app/tests/*" = ["S101", "S105", "S106"], "scripts/e2e.py" = ["S101"], "scripts/jfrog.py" = ["S310"]}
+
+[tool.pytest.ini_options]
+pythonpath = ["app", "scripts"]
+testpaths = ["app/tests"]
+markers = ["integration: needs PostgreSQL and RabbitMQ (DATABASE_URL and AMQP_URL)"]
+
+[tool.coverage.run]
+source = ["app/alfandega", "scripts"]
+relative_files = true
+branch = true

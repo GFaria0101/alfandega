@@ -1,0 +1,13 @@
+.env
+.lab/
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+.coverage
+reports/
+.terraform/
+*.tfstate*
+*.tfplan
+target/
+*.tgz

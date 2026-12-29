@@ -1,0 +1,5 @@
+# PostgreSQL and RabbitMQ for the lab cluster. On AWS they are RDS and Amazon MQ (infra/aws).
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: alfandega
+resources: [postgres.yaml, rabbitmq.yaml]

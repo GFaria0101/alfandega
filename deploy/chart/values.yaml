@@ -1,0 +1,35 @@
+image:
+  repository: registry.alfandega.test:5000/alfandega
+  tag: ""  # required
+
+env: local
+secretName: alfandega
+# ConfigMap with the CA of RabbitMQ in "ca.crt". Empty: use the system trust store (Amazon MQ).
+caConfigMap: alfandega-ca
+# Host name of the Datadog agent, usually the node. Empty: no metrics.
+datadog:
+  enabled: false
+
+api:
+  replicas: 2
+  autoscaling: {enabled: false, maxReplicas: 6}
+  resources: {requests: {cpu: 50m, memory: 80Mi}, limits: {memory: 192Mi}}
+worker:
+  replicas: 1
+  resources: {requests: {cpu: 50m, memory: 60Mi}, limits: {memory: 160Mi}}
+relay:
+  replicas: 1
+  resources: {requests: {cpu: 25m, memory: 60Mi}, limits: {memory: 160Mi}}
+
+# Second version of the API. It gets "weight" percent of the traffic, plus every
+# request that carries the header "x-canary: always".
+canary:
+  enabled: false
+  tag: ""
+  weight: 0
+
+istio:
+  host: alfandega.localhost
+  tlsSecret: alfandega-tls  # in the namespace of the gateway
+  gatewaySelector: {istio: ingress}
+  gatewayPrincipal: cluster.local/ns/istio-ingress/sa/istio-ingress

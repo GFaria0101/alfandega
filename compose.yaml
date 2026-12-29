@@ -1,0 +1,121 @@
+name: alfandega
+
+x-app: &app
+  image: alfandega:dev
+  build: {context: ., target: runtime}
+  restart: unless-stopped
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes: ["./.lab/tls/ca.crt:/tls/ca.crt:ro"]
+  environment: &app-env
+    DATABASE_URL: postgresql://alfandega:${POSTGRES_PASSWORD:?run ./lab}@postgres/alfandega
+    AMQP_URL: amqps://alfandega:${RABBITMQ_PASSWORD:?run ./lab}@rabbitmq:5671/%2F
+    CA_FILE: /tls/ca.crt
+    DD_AGENT_HOST: datadog-agent
+    DD_ENV: compose
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: alfandega
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./lab}
+    volumes: ["postgres:/var/lib/postgresql/data"]
+    healthcheck: {test: [CMD, pg_isready, -U, alfandega, -h, 127.0.0.1], interval: 3s, retries: 20}
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: alfandega
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?run ./lab}
+    volumes:
+      - ./ci/rabbitmq.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
+      - ./.lab/tls:/tls:ro
+      - rabbitmq:/var/lib/rabbitmq
+    ports: ["127.0.0.1:15673:15672"]
+    healthcheck: {test: [CMD, rabbitmq-diagnostics, -q, check_port_connectivity], interval: 5s, timeout: 10s, retries: 20, start_period: 15s}
+
+  migrate:
+    <<: *app
+    command: [python, -m, alfandega.migrate]
+    restart: "no"
+    depends_on: {postgres: {condition: service_healthy}}
+
+  api:
+    <<: *app
+    environment: {<<: *app-env, API_KEY: "${API_KEY:?run ./lab}", DD_SERVICE: alfandega-api}
+    labels: {com.datadoghq.ad.logs: '[{"source": "python", "service": "alfandega-api"}]'}
+    ports: ["127.0.0.1:8088:8000"]
+    depends_on: {migrate: {condition: service_completed_successfully}}
+    healthcheck:
+      test: [CMD, python, -c, "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/readyz', timeout=3)"]
+      interval: 5s
+      retries: 10
+
+  relay:
+    <<: *app
+    command: [python, -m, alfandega.relay]
+    environment: {<<: *app-env, DD_SERVICE: alfandega-relay}
+    labels: {com.datadoghq.ad.logs: '[{"source": "python", "service": "alfandega-relay"}]'}
+    depends_on: {migrate: {condition: service_completed_successfully}, rabbitmq: {condition: service_healthy}}
+    healthcheck: &heartbeat {test: [CMD, python, -m, alfandega.healthcheck], interval: 10s, retries: 3, start_period: 10s}
+
+  worker:
+    <<: *app
+    command: [python, -m, alfandega.worker]
+    environment: {<<: *app-env, DD_SERVICE: alfandega-worker}
+    labels: {com.datadoghq.ad.logs: '[{"source": "python", "service": "alfandega-worker"}]'}
+    depends_on: {migrate: {condition: service_completed_successfully}, rabbitmq: {condition: service_healthy}}
+    healthcheck: *heartbeat
+
+  # The real Datadog agent, sending to Datadog's own test server instead of a paid account.
+  datadog-agent:
+    image: datadog/agent:7.87.0
+    restart: unless-stopped
+    hostname: alfandega-lab
+    environment:
+      DD_API_KEY: ${DD_API_KEY:-00000000000000000000000000000000}
+      DD_DD_URL: http://fakeintake
+      DD_LOGS_ENABLED: "true"
+      DD_LOGS_CONFIG_LOGS_DD_URL: http://fakeintake:80
+      DD_LOGS_CONFIG_LOGS_NO_SSL: "true"
+      DD_LOGS_CONFIG_FORCE_USE_HTTP: "true"
+      DD_DOGSTATSD_NON_LOCAL_TRAFFIC: "true"
+      DD_APM_ENABLED: "false"
+      DD_PROCESS_AGENT_ENABLED: "false"
+      DD_REMOTE_CONFIGURATION_ENABLED: "false"
+      DD_HOSTNAME: alfandega-lab
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+      - /var/lib/docker/containers:/var/lib/docker/containers:ro
+    depends_on: [fakeintake]
+
+  fakeintake:
+    image: datadog/fakeintake@sha256:d5e2d62944e787dea50e9631199b25f147a1a66a0ace95f542acd0114ff848b4
+    restart: unless-stopped
+    ports: ["127.0.0.1:8089:80"]
+
+  # Tools, started on demand with "docker compose run".
+  tests:
+    profiles: [tools]
+    image: alfandega-tests:dev
+    build: {context: ., target: test}
+    environment: {<<: *app-env, API_KEY: "${API_KEY:?run ./lab}", DD_AGENT_HOST: ""}
+    volumes:
+      - ./.lab/tls/ca.crt:/tls/ca.crt:ro
+      - ./reports:/srv/reports
+  backup:
+    profiles: [tools]
+    image: postgres:17-alpine
+    entrypoint: [bash, /scripts/backup.sh, /backups]
+    environment: {DATABASE_URL: "postgresql://alfandega:${POSTGRES_PASSWORD:?run ./lab}@postgres/alfandega"}
+    volumes: ["./scripts:/scripts:ro", "./.lab/backups:/backups"]
+
+volumes:
+  postgres:
+  rabbitmq:

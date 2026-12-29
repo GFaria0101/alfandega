@@ -1,0 +1,53 @@
+{{- $v := .Values }}
+{{- $replicas := ternary 0 (int $v.api.replicas) $v.api.autoscaling.enabled }}
+{{ include "alfandega.deployment" (dict "root" . "name" "api" "component" "api" "track" "stable" "tag" $v.image.tag "replicas" $replicas "module" "alfandega.api" "http" true "resources" $v.api.resources) }}
+---
+{{- if $v.canary.enabled }}
+{{ include "alfandega.deployment" (dict "root" . "name" "api-canary" "component" "api" "track" "canary" "tag" $v.canary.tag "replicas" 1 "module" "alfandega.api" "http" true "resources" $v.api.resources) }}
+---
+{{- end }}
+{{ include "alfandega.deployment" (dict "root" . "name" "worker" "component" "worker" "track" "stable" "tag" $v.image.tag "replicas" $v.worker.replicas "module" "alfandega.worker" "http" false "resources" $v.worker.resources) }}
+---
+{{ include "alfandega.deployment" (dict "root" . "name" "relay" "component" "relay" "track" "stable" "tag" $v.image.tag "replicas" $v.relay.replicas "module" "alfandega.relay" "http" false "resources" $v.relay.resources) }}
+{{- range list "api" "worker" "relay" }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: alfandega-{{ . }}
+  labels: {{- include "alfandega.labels" $ | nindent 4 }}
+automountServiceAccountToken: false
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: api
+  labels: {{- include "alfandega.labels" . | nindent 4 }}
+spec:
+  selector: {app: api}
+  ports: [{name: http, port: 80, targetPort: http}]
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: api
+  labels: {{- include "alfandega.labels" . | nindent 4 }}
+spec:
+  maxUnavailable: 1
+  selector: {matchLabels: {app: api, track: stable}}
+{{- if $v.api.autoscaling.enabled }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata:
+  name: api
+  labels: {{- include "alfandega.labels" . | nindent 4 }}
+spec:
+  scaleTargetRef: {apiVersion: apps/v1, kind: Deployment, name: api}
+  minReplicas: {{ $v.api.replicas }}
+  maxReplicas: {{ $v.api.autoscaling.maxReplicas }}
+  metrics:
+    - type: Resource
+      resource: {name: cpu, target: {type: Utilization, averageUtilization: 70}}
+{{- end }}

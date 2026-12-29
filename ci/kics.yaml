@@ -1,0 +1,5 @@
+# HIGH and CRITICAL findings fail the build. Every exclusion needs a reason.
+output-path: /tmp
+report-formats: [json]
+fail-on: [critical, high]
+no-progress: true

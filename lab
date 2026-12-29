@@ -1,0 +1,263 @@
+#!/usr/bin/env bash
+# Entry point of the lab. Needs only Docker (with Compose) and Bash; on Windows, Git Bash.
+#
+#   ./lab up | down                Docker Compose: the service, RabbitMQ, PostgreSQL and the Datadog agent
+#   ./lab e2e                      end-to-end checks, a broker outage, telemetry and a verified backup
+#   ./lab cluster                  Kubernetes (kind), Istio, ArgoCD, a Git server and a registry; deploys the service
+#   ./lab jenkins                  Jenkins, with the pipeline already configured (after "cluster")
+#   ./lab sonar                    SonarQube (about 2 GB of memory; before "jenkins" to include it in the pipeline)
+#   ./lab push                     send the current commit to the lab's Git server, which starts the pipeline
+#   ./lab smoke                    end-to-end checks through the Istio gateway
+#   ./lab aws                      apply infra/aws against a local AWS emulator, then destroy it
+#   ./lab test | lint | groovy | kics | certs
+#   ./lab tools COMMAND...         run a command in the tools image, for example: ./lab tools kubectl get pods -A
+#   ./lab destroy                  remove everything the lab created, including its data
+set -euo pipefail
+cd "$(dirname "$0")"
+
+export MSYS_NO_PATHCONV=1
+root=$(pwd -W 2>/dev/null || pwd)
+config=http://gitea.alfandega.test:3000/lab
+
+log() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
+app() { docker compose "$@"; }
+servers() { docker compose --env-file .env -f ci/compose.yaml "$@"; }
+
+prepare() {
+  if [[ ! -f .env ]]; then
+    (
+      umask 077
+      while IFS= read -r line; do
+        if [[ $line == *= ]]; then echo "$line$(openssl rand -hex 16)"; fi
+      done <.env.example >.env
+    )
+    echo "created .env with random passwords"
+  fi
+  bash scripts/certs.sh create
+  mkdir -p reports .lab/backups
+  set -a
+  # shellcheck source=/dev/null
+  source .env
+  set +a
+}
+
+build_tools() { docker build --quiet --target tools --tag alfandega-tools:dev -f ci/tools.Dockerfile ci >/dev/null; }
+
+tools() {
+  docker run --rm -i --network "${TOOLS_NETWORK:-kind}" \
+    -v "$root:/work" -v /var/run/docker.sock:/var/run/docker.sock -v alfandega-kube:/root/.kube \
+    -e AWS_ENDPOINT_URL -e DESTROY_FLAGS -e API_KEY -e POSTGRES_PASSWORD -e RABBITMQ_PASSWORD -e GITEA_PASSWORD \
+    alfandega-tools:dev "$@"
+}
+
+e2e() { app run --rm -T -e BASE_URL=http://api:8000 -e CA_FILE= tests python scripts/e2e.py "$@"; }
+
+up() {
+  log "Building and starting"
+  app build --quiet
+  app build --quiet tests
+  app up -d --wait
+  echo "API http://localhost:8088/docs   RabbitMQ http://localhost:15673"
+}
+
+outage() {
+  log "RabbitMQ outage: requests are accepted, nothing is lost"
+  app stop rabbitmq
+  e2e submit 50 reports/outage.txt
+  pending=$(app exec -T postgres psql -U alfandega -XAtc "SELECT count(*) FROM outbox WHERE published_at IS NULL")
+  echo "waiting in the outbox: $pending"
+  [[ $pending -ge 50 ]]
+  app start rabbitmq
+  e2e wait reports/outage.txt
+}
+
+# Everything the cluster needs that must not be in Git.
+cluster_secrets() {
+  tools bash -euo pipefail -c '
+    kubectl create namespace alfandega --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl create namespace istio-ingress --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+    kubectl label namespace alfandega istio-injection=enabled --overwrite >/dev/null
+    put() { kubectl create "$@" --dry-run=client -o yaml | kubectl apply -f - >/dev/null; }
+    put secret generic alfandega -n alfandega --from-literal=API_KEY="$API_KEY" \
+      --from-literal=DATABASE_URL="postgresql://alfandega:$POSTGRES_PASSWORD@postgres/alfandega" \
+      --from-literal=AMQP_URL="amqps://alfandega:$RABBITMQ_PASSWORD@rabbitmq:5671/%2F"
+    put secret generic alfandega-deps -n alfandega --from-literal=POSTGRES_PASSWORD="$POSTGRES_PASSWORD" \
+      --from-literal=RABBITMQ_PASSWORD="$RABBITMQ_PASSWORD"
+    put secret generic rabbitmq-tls -n alfandega --from-file=ca.crt=.lab/tls/ca.crt \
+      --from-file=tls.crt=.lab/tls/rabbitmq.crt --from-file=tls.key=.lab/tls/rabbitmq.key
+    put configmap alfandega-ca -n alfandega --from-file=ca.crt=.lab/tls/ca.crt
+    put secret tls alfandega-tls -n istio-ingress --cert=.lab/tls/gateway.crt --key=.lab/tls/gateway.key
+  '
+}
+
+gitea() { curl -fsS -u "lab:$GITEA_PASSWORD" -H 'Content-Type: application/json' "http://localhost:3001/api/v1$1" "${@:2}"; }
+
+git_server() {
+  servers up -d --wait registry gitea
+  if ! gitea /user >/dev/null 2>&1; then
+    servers exec -T -u git gitea gitea admin user create --admin --username lab --password "$GITEA_PASSWORD" \
+      --email lab@alfandega.test --must-change-password=false >/dev/null
+  fi
+  for repository in alfandega alfandega-config; do
+    gitea "/repos/lab/$repository" >/dev/null 2>&1 ||
+      gitea /user/repos -d "{\"name\": \"$repository\", \"private\": true, \"default_branch\": \"main\"}" >/dev/null
+  done
+}
+
+push() {
+  [[ -z $(git status --porcelain) ]] || echo "note: uncommitted changes are not sent"
+  # The password travels in the environment, not in the command line or in .git/config.
+  GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.http://localhost:3001/.extraHeader \
+    GIT_CONFIG_VALUE_0="Authorization: Basic $(printf 'lab:%s' "$GITEA_PASSWORD" | base64 -w0)" \
+    git push --quiet http://localhost:3001/lab/alfandega.git "HEAD:refs/heads/${1:-main}"
+  echo "pushed $(git rev-parse --short HEAD) to ${1:-main}"
+}
+
+first_release() {
+  local version
+  version=1.0.0-g$(git rev-parse --short=7 HEAD)
+  app build --quiet api
+  docker build --quiet --target runtime --build-arg "VERSION=$version" --tag "localhost:5001/alfandega:$version" . >/dev/null
+  docker push --quiet "localhost:5001/alfandega:$version"
+  tools bash -euo pipefail -c '
+    helm package deploy/chart --version "$1" --app-version "$1" --destination /tmp >/dev/null
+    helm push "/tmp/alfandega-$1.tgz" oci://registry.alfandega.test:5000/charts --ca-file .lab/tls/ca.crt
+    cp -r deploy/config /tmp/config && cd /tmp/config
+    python3 /work/scripts/release.py apps/alfandega.yaml deploy "$1"
+    git init --quiet --initial-branch main && git add .
+    git -c user.name=lab -c user.email=lab@alfandega.test commit --quiet -m "deploy $1"
+    git push --quiet --force "http://lab:$GITEA_PASSWORD@gitea.alfandega.test:3000/lab/alfandega-config.git" main
+  ' _ "$version"
+}
+
+cluster() {
+  build_tools
+  docker network inspect kind >/dev/null 2>&1 || docker network create kind >/dev/null
+  log "Git server and registry"
+  git_server
+  push
+  log "Kubernetes"
+  tools kind get clusters 2>/dev/null | grep -qx alfandega || tools kind create cluster --config deploy/lab/kind.yaml --wait 120s
+  tools kind export kubeconfig --name alfandega --internal
+  # The node trusts the lab CA, only for the lab registry.
+  tools bash -euo pipefail -c '
+    dir=/etc/containerd/certs.d/registry.alfandega.test:5000
+    docker exec alfandega-control-plane mkdir -p "$dir"
+    docker cp --quiet .lab/tls/ca.crt "alfandega-control-plane:$dir/ca.crt"
+    printf "server = \"https://registry.alfandega.test:5000\"\nca = \"%s/ca.crt\"\n" "$dir" |
+      docker exec -i alfandega-control-plane cp /dev/stdin "$dir/hosts.toml"
+  '
+  cluster_secrets
+  log "Istio"
+  tools bash -euo pipefail -c '
+    charts=https://istio-release.storage.googleapis.com/charts
+    helm upgrade --install istio-base base --repo $charts --version 1.32.2 -n istio-system --create-namespace --wait >/dev/null
+    helm upgrade --install istiod istiod --repo $charts --version 1.32.2 -n istio-system --wait \
+      --set resources.requests.cpu=100m,resources.requests.memory=256Mi \
+      --set global.proxy.resources.requests.cpu=10m,global.proxy.resources.requests.memory=48Mi >/dev/null
+    helm upgrade --install istio-ingress gateway --repo $charts --version 1.32.2 -n istio-ingress --wait \
+      --set service.type=NodePort,autoscaling.enabled=false \
+      --set-json "service.ports=[{\"name\":\"https\",\"port\":443,\"targetPort\":443,\"nodePort\":30443}]" >/dev/null
+  '
+  log "ArgoCD"
+  first_release
+  tools bash -euo pipefail -c '
+    helm upgrade --install argocd argo-cd --repo https://argoproj.github.io/argo-helm --version 10.20.14 \
+      -n argocd --create-namespace --wait --timeout 6m -f deploy/lab/argocd-values.yaml \
+      --set-file "configs.tls.certificates.registry\.alfandega\.test=.lab/tls/ca.crt" >/dev/null
+    for name in alfandega alfandega-config; do
+      kubectl create secret generic "repo-$name" -n argocd --from-literal=type=git \
+        --from-literal=url="http://gitea.alfandega.test:3000/lab/$name.git" \
+        --from-literal=username=lab --from-literal=password="$GITEA_PASSWORD" --dry-run=client -o yaml |
+        kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml | kubectl apply -f - >/dev/null
+    done
+    kubectl create secret generic repo-charts -n argocd --from-literal=type=helm --from-literal=name=charts \
+      --from-literal=enableOCI=true --from-literal=url=registry.alfandega.test:5000/charts --dry-run=client -o yaml |
+      kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml | kubectl apply -f - >/dev/null
+    kubectl apply -f deploy/lab/project.yaml
+  '
+  smoke version "$(tools python3 -c 'import yaml; print("1.0.0-g" + open("/work/.git/refs/heads/main").read()[:7])')"
+  smoke flow
+  echo
+  echo "Service https://alfandega.localhost:8443/docs   ArgoCD http://localhost:8082   Git http://localhost:3001"
+}
+
+# As a client outside the cluster: through the gateway, checking its certificate.
+smoke() {
+  local address
+  address=$(docker inspect -f '{{.NetworkSettings.Networks.kind.IPAddress}}' alfandega-control-plane)
+  docker run --rm --network kind --add-host "alfandega.localhost:$address" -v "$root/.lab/tls/ca.crt:/tls/ca.crt:ro" \
+    -e BASE_URL=https://alfandega.localhost:30443 -e CA_FILE=/tls/ca.crt -e API_KEY -e EXTRA_HEADER \
+    alfandega-tests:dev python scripts/e2e.py "$@"
+}
+
+sonar() {
+  servers --profile sonar up -d sonarqube
+  local url=http://localhost:9000 deadline=$((SECONDS + 240))
+  until curl -fsS "$url/api/system/status" 2>/dev/null | grep -q '"UP"'; do
+    ((SECONDS < deadline)) || { echo "SonarQube did not start" >&2; return 1; }
+    sleep 3
+  done
+  # The first start has the password "admin". SonarQube asks for upper case, digits and symbols.
+  local password="Aa1!$SONAR_PASSWORD"
+  curl -fsS -u admin:admin -X POST "$url/api/users/change_password" \
+    -d login=admin -d previousPassword=admin --data-urlencode "password=$password" 2>/dev/null || true
+  curl -fsS -u "admin:$password" -X POST "$url/api/user_tokens/revoke" -d name=lab
+  SONAR_TOKEN=$(curl -fsS -u "admin:$password" -X POST "$url/api/user_tokens/generate" -d name=lab |
+    sed -E 's/.*"token":"([^"]+)".*/\1/')
+  sed -i '/^SONAR_\(TOKEN\|HOST_URL\)=/d' .env
+  printf 'SONAR_HOST_URL=http://sonarqube.alfandega.test:9000\nSONAR_TOKEN=%s\n' "$SONAR_TOKEN" >>.env
+  echo "SonarQube $url (admin, password: Aa1! followed by SONAR_PASSWORD from .env)"
+}
+
+aws_emulator() {
+  build_tools
+  docker network create alfandega-aws >/dev/null
+  # shellcheck disable=SC2064
+  trap "docker rm -f alfandega-moto >/dev/null; docker network rm alfandega-aws >/dev/null" EXIT
+  docker run -d --name alfandega-moto --network alfandega-aws --network-alias moto --network-alias 123456789012.moto \
+    -e MOTO_IAM_LOAD_MANAGED_POLICIES=true motoserver/moto:5.2.7 >/dev/null
+  AWS_ENDPOINT_URL=http://moto:5000 TOOLS_NETWORK=alfandega-aws tools scripts/aws-local.sh "${1:-staging}"
+}
+
+command=${1:-help}
+shift || true
+case $command in
+  up) prepare; up ;;
+  down) prepare; app down ;;
+  e2e)
+    prepare
+    log "Behaviour and contract"
+    e2e flow
+    outage
+    log "Telemetry"
+    e2e telemetry http://fakeintake
+    log "Backup"
+    app run --rm backup
+    ;;
+  test) prepare; scripts/ci-test.sh ;;
+  lint) build_tools; TOOLS_NETWORK=bridge tools scripts/lint-infra.sh ;;
+  groovy) docker run --rm -v "$root/ci/library:/src:ro" -v alfandega-maven:/root/.m2 maven:3-eclipse-temurin-21 \
+    bash -c 'cp -r /src /tmp/library && cd /tmp/library && mvn --batch-mode --quiet test && echo "ok  shared library"' ;;
+  kics) scripts/kics.sh ;;
+  certs) bash scripts/certs.sh check ;;
+  aws) aws_emulator "$@" ;;
+  cluster) prepare; app build --quiet tests; cluster ;;
+  sonar) prepare; sonar ;;
+  jenkins)
+    prepare
+    servers --profile jenkins up -d --build --wait jenkins
+    echo "Jenkins http://localhost:8085 (admin, JENKINS_PASSWORD from .env)"
+    ;;
+  push) prepare; push "$@" ;;
+  smoke) prepare; smoke "${@:-flow}" ;;
+  tools) prepare >/dev/null; tools "$@" ;;
+  destroy)
+    prepare
+    app --profile tools down --volumes
+    if docker image inspect alfandega-tools:dev >/dev/null 2>&1; then tools kind delete cluster --name alfandega; fi
+    servers --profile jenkins --profile sonar down --volumes
+    docker volume rm -f alfandega-kube alfandega-maven >/dev/null
+    ;;
+  *) sed -n '2,19p' "$0" ;;
+esac

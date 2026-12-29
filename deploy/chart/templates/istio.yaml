@@ -1,0 +1,113 @@
+{{- $v := .Values }}
+{{- $labels := include "alfandega.labels" . }}
+apiVersion: networking.istio.io/v1
+kind: Gateway
+metadata:
+  name: alfandega
+  labels: {{- $labels | nindent 4 }}
+spec:
+  selector: {{- toYaml $v.istio.gatewaySelector | nindent 4 }}
+  servers:
+    - port: {number: 443, name: https, protocol: HTTPS}
+      hosts: [{{ $v.istio.host }}]
+      tls: {mode: SIMPLE, credentialName: {{ $v.istio.tlsSecret }}, minProtocolVersion: TLSV1_2}
+    - port: {number: 80, name: http, protocol: HTTP}
+      hosts: [{{ $v.istio.host }}]
+      tls: {httpsRedirect: true}
+---
+apiVersion: networking.istio.io/v1
+kind: DestinationRule
+metadata:
+  name: api
+  labels: {{- $labels | nindent 4 }}
+spec:
+  host: api
+  trafficPolicy:
+    outlierDetection: {consecutive5xxErrors: 5, interval: 10s, baseEjectionTime: 30s, maxEjectionPercent: 50}
+  subsets:
+    - {name: stable, labels: {track: stable}}
+    {{- if $v.canary.enabled }}
+    - {name: canary, labels: {track: canary}}
+    {{- end }}
+---
+apiVersion: networking.istio.io/v1
+kind: VirtualService
+metadata:
+  name: api
+  labels: {{- $labels | nindent 4 }}
+spec:
+  hosts: [{{ $v.istio.host }}]
+  gateways: [alfandega]
+  http:
+    {{- if $v.canary.enabled }}
+    - name: canary-on-request
+      match: [{headers: {x-canary: {exact: always}}}]
+      route: [{destination: {host: api, subset: canary}}]
+    {{- end }}
+    - name: default
+      # POST is safe to retry: every submission carries an Idempotency-Key.
+      retries: {attempts: 2, perTryTimeout: 5s, retryOn: "connect-failure,refused-stream,503"}
+      timeout: 12s
+      route:
+        {{- if $v.canary.enabled }}
+        - {destination: {host: api, subset: stable}, weight: {{ sub 100 (int $v.canary.weight) }}}
+        - {destination: {host: api, subset: canary}, weight: {{ int $v.canary.weight }}}
+        {{- else }}
+        - {destination: {host: api, subset: stable}}
+        {{- end }}
+---
+apiVersion: security.istio.io/v1
+kind: PeerAuthentication
+metadata:
+  name: default
+  labels: {{- $labels | nindent 4 }}
+spec:
+  mtls: {mode: STRICT}
+---
+# An empty policy denies everything. The ones below open only what is used.
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: deny-by-default
+  labels: {{- $labels | nindent 4 }}
+spec: {}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: api-from-gateway
+  labels: {{- $labels | nindent 4 }}
+spec:
+  selector: {matchLabels: {app: api}}
+  rules:
+    - from: [{source: {principals: [{{ $v.istio.gatewayPrincipal }}]}}]
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: postgres-from-services
+  labels: {{- $labels | nindent 4 }}
+spec:
+  selector: {matchLabels: {app: postgres}}
+  rules:
+    - from:
+        - source:
+            principals:
+              {{- range list "api" "worker" "relay" }}
+              - cluster.local/ns/{{ $.Release.Namespace }}/sa/alfandega-{{ . }}
+              {{- end }}
+---
+apiVersion: security.istio.io/v1
+kind: AuthorizationPolicy
+metadata:
+  name: rabbitmq-from-services
+  labels: {{- $labels | nindent 4 }}
+spec:
+  selector: {matchLabels: {app: rabbitmq}}
+  rules:
+    - from:
+        - source:
+            principals:
+              {{- range list "worker" "relay" }}
+              - cluster.local/ns/{{ $.Release.Namespace }}/sa/alfandega-{{ . }}
+              {{- end }}

@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: rabbitmq}
+data:
+  20-tls.conf: |
+    listeners.tcp = none
+    listeners.ssl.default = 5671
+    ssl_options.cacertfile = /tls/ca.crt
+    ssl_options.certfile = /tls/tls.crt
+    ssl_options.keyfile = /tls/tls.key
+    ssl_options.versions.1 = tlsv1.3
+    ssl_options.versions.2 = tlsv1.2
+    ssl_options.verify = verify_none
+    ssl_options.fail_if_no_peer_cert = false
+---
+apiVersion: v1
+kind: Service
+metadata: {name: rabbitmq}
+spec:
+  selector: {app: rabbitmq}
+  ports: [{name: tls-amqps, port: 5671}]
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: {name: rabbitmq, labels: {app: rabbitmq}}
+spec:
+  serviceName: rabbitmq
+  replicas: 1
+  selector: {matchLabels: {app: rabbitmq}}
+  template:
+    metadata: {labels: {app: rabbitmq}}
+    spec:
+      automountServiceAccountToken: false
+      securityContext: {runAsNonRoot: true, runAsUser: 100, runAsGroup: 101, fsGroup: 101, seccompProfile: {type: RuntimeDefault}}
+      containers:
+        - name: rabbitmq
+          image: rabbitmq:4-alpine
+          securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+          env:
+            - {name: RABBITMQ_DEFAULT_USER, value: alfandega}
+            - {name: RABBITMQ_NODENAME, value: rabbit@localhost}
+            - name: RABBITMQ_DEFAULT_PASS
+              valueFrom: {secretKeyRef: {name: alfandega-deps, key: RABBITMQ_PASSWORD}}
+          ports: [{name: tls-amqps, containerPort: 5671}]
+          startupProbe: {exec: {command: [rabbitmq-diagnostics, -q, check_port_connectivity]}, periodSeconds: 5, timeoutSeconds: 15, failureThreshold: 30}
+          readinessProbe: {tcpSocket: {port: tls-amqps}, periodSeconds: 10}
+          livenessProbe: {exec: {command: [rabbitmq-diagnostics, -q, ping]}, periodSeconds: 60, timeoutSeconds: 20}
+          resources: {requests: {cpu: 50m, memory: 128Mi}, limits: {memory: 384Mi}}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/rabbitmq}
+            - {name: config, mountPath: /etc/rabbitmq/conf.d/20-tls.conf, subPath: 20-tls.conf}
+            - {name: tls, mountPath: /tls, readOnly: true}
+      volumes:
+        - {name: config, configMap: {name: rabbitmq}}
+        - {name: tls, secret: {secretName: rabbitmq-tls}}
+  volumeClaimTemplates:
+    - metadata: {name: data}
+      spec: {accessModes: [ReadWriteOnce], resources: {requests: {storage: 1Gi}}}

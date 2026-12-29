@@ -1,0 +1,225 @@
+openapi: 3.1.0
+info:
+  title: Alfândega API
+  version: 1.0.0
+  description: |
+    Fictional customs clearance for parcels. A declaration is accepted with HTTP 202,
+    assessed asynchronously, and ends up released or held for a human decision.
+
+    This file is the contract: the service serves it as is, and the tests fail if the
+    code and the contract disagree.
+  license: {name: MIT, identifier: MIT}
+servers:
+  - {url: "https://alfandega.localhost:8443", description: "Kubernetes lab, through the Istio gateway"}
+  - {url: "http://localhost:8088", description: "Docker Compose"}
+security:
+  - apiKey: []
+tags:
+  - {name: declarations, description: Submit and follow declarations}
+  - {name: reports, description: Aggregated figures}
+  - {name: operations, description: Probes}
+paths:
+  /v1/declarations:
+    post:
+      tags: [declarations]
+      operationId: createDeclaration
+      summary: Submit a declaration
+      parameters:
+        - name: Idempotency-Key
+          in: header
+          required: true
+          description: Repeating a request with the same key and body returns the original declaration.
+          schema: {type: string, minLength: 8, maxLength: 100}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/NewDeclaration"}
+      responses:
+        "202":
+          description: Accepted for assessment
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Declaration"}
+        "401": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+    get:
+      tags: [declarations]
+      operationId: listDeclarations
+      summary: List the newest declarations
+      parameters:
+        - name: status
+          in: query
+          schema: {$ref: "#/components/schemas/Status"}
+        - name: limit
+          in: query
+          schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      responses:
+        "200":
+          description: Newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/Declaration"}
+        "401": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /v1/declarations/{declaration_id}:
+    get:
+      tags: [declarations]
+      operationId: getDeclaration
+      summary: Read one declaration
+      parameters:
+        - {$ref: "#/components/parameters/DeclarationId"}
+      responses:
+        "200":
+          description: Current state
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Declaration"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /v1/declarations/{declaration_id}/decision:
+    post:
+      tags: [declarations]
+      operationId: decideDeclaration
+      summary: Release or seize a held declaration
+      parameters:
+        - {$ref: "#/components/parameters/DeclarationId"}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/Decision"}
+      responses:
+        "200":
+          description: Decision recorded
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Declaration"}
+        "401": {$ref: "#/components/responses/Error"}
+        "404": {$ref: "#/components/responses/Error"}
+        "409": {$ref: "#/components/responses/Error"}
+        "422": {$ref: "#/components/responses/Error"}
+  /v1/reports/daily:
+    get:
+      tags: [reports]
+      operationId: dailyReport
+      summary: Declarations and amounts per day
+      responses:
+        "200":
+          description: Last 30 days with activity, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items: {$ref: "#/components/schemas/DailyFigures"}
+        "401": {$ref: "#/components/responses/Error"}
+  /healthz:
+    get:
+      tags: [operations]
+      operationId: liveness
+      summary: The process is running
+      security: []
+      responses:
+        "200":
+          description: Alive
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+  /readyz:
+    get:
+      tags: [operations]
+      operationId: readiness
+      summary: The service can reach its database
+      security: []
+      responses:
+        "200":
+          description: Ready
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/Health"}
+        "503": {$ref: "#/components/responses/Error"}
+components:
+  securitySchemes:
+    apiKey: {type: apiKey, in: header, name: X-Api-Key}
+  parameters:
+    DeclarationId:
+      name: declaration_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  responses:
+    Error:
+      description: Request not completed
+      content:
+        application/json:
+          schema: {$ref: "#/components/schemas/Error"}
+  schemas:
+    Status: {type: string, enum: [RECEIVED, RELEASED, HELD, SEIZED]}
+    NewDeclaration:
+      type: object
+      additionalProperties: false
+      required: [reference, origin_country, items]
+      properties:
+        reference: {type: string, minLength: 1, maxLength: 60, examples: [PARCEL-0001]}
+        origin_country: {type: string, pattern: "^[A-Z]{2}$", examples: [BR]}
+        items:
+          type: array
+          minItems: 1
+          maxItems: 50
+          items: {$ref: "#/components/schemas/Item"}
+    Item:
+      type: object
+      additionalProperties: false
+      required: [hs_code, description, quantity, unit_value_cents]
+      properties:
+        hs_code: {type: string, pattern: "^[0-9]{6}$", description: Six-digit Harmonized System code, examples: ["640399"]}
+        description: {type: string, minLength: 1, maxLength: 200}
+        quantity: {type: integer, minimum: 1, maximum: 10000}
+        unit_value_cents: {type: integer, minimum: 1, maximum: 100000000}
+    Declaration:
+      type: object
+      required: [id, reference, origin_country, status, channel, value_cents, duty_cents, vat_cents, reasons, created_at, assessed_at]
+      properties:
+        id: {type: string, format: uuid}
+        reference: {type: string}
+        origin_country: {type: string}
+        status: {$ref: "#/components/schemas/Status"}
+        channel: {type: [string, "null"], enum: [GREEN, YELLOW, RED, null]}
+        value_cents: {type: integer}
+        duty_cents: {type: [integer, "null"]}
+        vat_cents: {type: [integer, "null"]}
+        reasons: {type: array, items: {type: string}}
+        created_at: {type: string, format: date-time}
+        assessed_at: {type: [string, "null"], format: date-time}
+    Decision:
+      type: object
+      additionalProperties: false
+      required: [decision, note]
+      properties:
+        decision: {type: string, enum: [RELEASE, SEIZE]}
+        note: {type: string, minLength: 3, maxLength: 500}
+    DailyFigures:
+      type: object
+      required: [day, declarations, held, value_cents, taxes_cents, taxes_7d_cents]
+      properties:
+        day: {type: string, format: date}
+        declarations: {type: integer}
+        held: {type: integer}
+        value_cents: {type: integer}
+        taxes_cents: {type: integer}
+        taxes_7d_cents: {type: integer, description: Rolling sum over the last 7 calendar days}
+    Health:
+      type: object
+      required: [status, version]
+      properties:
+        status: {type: string, const: ok}
+        version: {type: string}
+    Error:
+      type: object
+      required: [detail]
+      properties:
+        detail: {type: string}

@@ -1,0 +1,4 @@
+{{ .Values.image.repository }}:{{ .Values.image.tag }} at https://{{ .Values.istio.host }}
+{{- if .Values.canary.enabled }}
+Canary {{ .Values.canary.tag }} receives {{ .Values.canary.weight }}% of the traffic.
+{{- end }}

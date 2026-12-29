@@ -1,0 +1,10 @@
+.git
+.env
+.lab
+reports
+infra
+deploy
+docs
+ci
+**/__pycache__
+**/.pytest_cache

@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "required": ["image", "canary", "istio"],
+  "properties": {
+    "image": {
+      "type": "object",
+      "required": ["repository", "tag"],
+      "properties": {
+        "repository": {"type": "string", "minLength": 1},
+        "tag": {"type": "string", "minLength": 1, "not": {"const": "latest"}}
+      }
+    },
+    "canary": {
+      "type": "object",
+      "properties": {"weight": {"type": "integer", "minimum": 0, "maximum": 100}},
+      "if": {"properties": {"enabled": {"const": true}}},
+      "then": {"properties": {"tag": {"type": "string", "minLength": 1}}}
+    }
+  }
+}

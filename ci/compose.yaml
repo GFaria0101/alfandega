@@ -1,0 +1,70 @@
+# CI/CD servers of the lab. They share the "kind" network with the cluster.
+name: alfandega-ci
+
+services:
+  registry:
+    image: registry:3
+    restart: unless-stopped
+    environment:
+      REGISTRY_HTTP_TLS_CERTIFICATE: /tls/registry.crt
+      REGISTRY_HTTP_TLS_KEY: /tls/registry.key
+      OTEL_TRACES_EXPORTER: none
+    volumes: ["../.lab/tls:/tls:ro", "registry:/var/lib/registry"]
+    ports: ["127.0.0.1:5001:5000"]
+    networks: {kind: {aliases: [registry.alfandega.test]}}
+
+  gitea:
+    image: gitea/gitea:29.0.0
+    restart: unless-stopped
+    environment:
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__service__REQUIRE_SIGNIN_VIEW: "true"
+      GITEA__server__ROOT_URL: http://localhost:3001/
+    volumes: ["gitea:/data"]
+    ports: ["127.0.0.1:3001:3000"]
+    networks: {kind: {aliases: [gitea.alfandega.test]}}
+    healthcheck: {test: [CMD, curl, -fsS, "http://localhost:3000/api/healthz"], interval: 3s, retries: 30}
+
+  jenkins:
+    profiles: [jenkins]
+    image: alfandega-jenkins:dev
+    build: {context: ., dockerfile: tools.Dockerfile, target: jenkins}
+    restart: unless-stopped
+    environment:
+      JENKINS_PASSWORD: ${JENKINS_PASSWORD:?run ./lab}
+      GITEA_PASSWORD: ${GITEA_PASSWORD:?run ./lab}
+      API_KEY: ${API_KEY:?run ./lab}
+      SONAR_HOST_URL:
+      SONAR_TOKEN:
+      JFROG_URL:
+      JFROG_TOKEN:
+      CX_BASE_URI:
+      CX_APIKEY:
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - ../.lab/tls/ca.crt:/tls/ca.crt:ro
+      - jenkins:/var/jenkins_home
+    ports: ["127.0.0.1:8085:8080"]
+    networks: [kind]
+    healthcheck: {test: [CMD, curl, -fsS, "http://localhost:8080/login"], interval: 5s, retries: 60}
+
+  sonarqube:
+    profiles: [sonar]
+    image: sonarqube:26.12.0.136340-community
+    restart: unless-stopped
+    environment:
+      SONAR_ES_BOOTSTRAP_CHECKS_DISABLE: "true"
+      SONAR_WEB_JAVAOPTS: -Xmx384m
+      SONAR_CE_JAVAOPTS: -Xmx384m
+      SONAR_SEARCH_JAVAOPTS: -Xms512m -Xmx512m
+      SONAR_TELEMETRY_ENABLE: "false"
+    volumes: ["sonar-data:/opt/sonarqube/data"]
+    ports: ["127.0.0.1:9000:9000"]
+    networks: {kind: {aliases: [sonarqube.alfandega.test]}}
+
+networks:
+  kind: {external: true}
+
+volumes: {registry: {}, gitea: {}, jenkins: {}, sonar-data: {}}

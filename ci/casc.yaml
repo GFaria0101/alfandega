@@ -1,0 +1,60 @@
+jenkins:
+  systemMessage: "Alfândega lab. Everything here is defined in ci/casc.yaml."
+  numExecutors: 2
+  securityRealm:
+    local:
+      allowsSignup: false
+      users: [{id: admin, password: "${JENKINS_PASSWORD}"}]
+  authorizationStrategy:
+    loggedInUsersCanDoAnything: {allowAnonymousRead: false}
+  globalNodeProperties:
+    - envVars:
+        env:
+          # The Docker daemon pushes to localhost; the cluster and Helm use the registry's own name.
+          - {key: REGISTRY_PUSH, value: "localhost:5001"}
+          - {key: REGISTRY_PULL, value: "registry.alfandega.test:5000"}
+          - {key: CONFIG_REPOSITORY, value: "http://gitea.alfandega.test:3000/lab/alfandega-config.git"}
+          - {key: GATEWAY_NODE, value: "alfandega-control-plane"}
+          - {key: CA_FILE, value: "/tls/ca.crt"}
+          - {key: DOCKER_NETWORK, value: "kind"}
+          - {key: SONAR_HOST_URL, value: "${SONAR_HOST_URL:-}"}
+          - {key: JFROG_URL, value: "${JFROG_URL:-}"}
+          - {key: CX_BASE_URI, value: "${CX_BASE_URI:-}"}
+
+credentials:
+  system:
+    domainCredentials:
+      - credentials:
+          - usernamePassword: {scope: GLOBAL, id: gitea, username: lab, password: "${GITEA_PASSWORD}"}
+          - string: {scope: GLOBAL, id: api-key, secret: "${API_KEY}"}
+          - string: {scope: GLOBAL, id: sonarqube, secret: "${SONAR_TOKEN:-unset}"}
+          - string: {scope: GLOBAL, id: jfrog, secret: "${JFROG_TOKEN:-unset}"}
+          - string: {scope: GLOBAL, id: checkmarx, secret: "${CX_APIKEY:-unset}"}
+
+unclassified:
+  location: {url: "http://localhost:8085/"}
+  globalLibraries:
+    libraries:
+      - name: alfandega
+        defaultVersion: main
+        allowVersionOverride: true
+        retriever:
+          modernSCM:
+            libraryPath: ci/library/
+            scm:
+              git: {remote: "http://gitea.alfandega.test:3000/lab/alfandega.git", credentialsId: gitea}
+
+jobs:
+  - script: |
+      multibranchPipelineJob('alfandega') {
+        description('Every branch is verified and inspected. Only main is released.')
+        branchSources {
+          git {
+            id('alfandega')
+            remote('http://gitea.alfandega.test:3000/lab/alfandega.git')
+            credentialsId('gitea')
+          }
+        }
+        orphanedItemStrategy { discardOldItems { numToKeep(5) } }
+        triggers { periodicFolderTrigger { interval('1m') } }
+      }

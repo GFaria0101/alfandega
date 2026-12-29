@@ -1,0 +1,7 @@
+apiVersion: v2
+name: alfandega
+description: Fictional customs clearance service, behind an Istio gateway with canary releases
+type: application
+# Both are replaced by the pipeline with the version it built.
+version: 0.0.0
+appVersion: "0.0.0"

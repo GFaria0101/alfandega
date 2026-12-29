@@ -1,0 +1,25 @@
+# What ArgoCD may deploy, from where and to where. Anything else is refused.
+apiVersion: argoproj.io/v1alpha1
+kind: AppProject
+metadata: {name: alfandega, namespace: argocd}
+spec:
+  sourceRepos:
+    - http://gitea.alfandega.test:3000/lab/alfandega.git
+    - http://gitea.alfandega.test:3000/lab/alfandega-config.git
+    - registry.alfandega.test:5000/charts
+  destinations:
+    - {server: https://kubernetes.default.svc, namespace: alfandega}
+    - {server: https://kubernetes.default.svc, namespace: argocd}
+  clusterResourceWhitelist: []
+  namespaceResourceBlacklist:
+    - {group: "", kind: Secret}
+---
+# App of apps: the only thing applied by hand.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata: {name: root, namespace: argocd}
+spec:
+  project: alfandega
+  source: {repoURL: "http://gitea.alfandega.test:3000/lab/alfandega-config.git", targetRevision: main, path: apps}
+  destination: {server: https://kubernetes.default.svc, namespace: argocd}
+  syncPolicy: {automated: {prune: true, selfHeal: true}}
