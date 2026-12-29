@@ -115,6 +115,8 @@ push() {
 
 first_release() {
   local version
+  # Later releases belong to the pipeline: never overwrite the deployment history.
+  gitea /repos/lab/alfandega-config/branches/main >/dev/null 2>&1 && return
   version=1.0.0-g$(git rev-parse --short=7 HEAD)
   app build --quiet api
   docker build --quiet --target runtime --build-arg "VERSION=$version" --tag "localhost:5001/alfandega:$version" . >/dev/null
@@ -128,6 +130,11 @@ first_release() {
     git -c user.name=lab -c user.email=lab@alfandega.test commit --quiet -m "deploy $1"
     git push --quiet --force "http://lab:$GITEA_PASSWORD@gitea.alfandega.test:3000/lab/alfandega-config.git" main
   ' _ "$version"
+}
+
+current_version() {
+  gitea /repos/lab/alfandega-config/raw/apps/alfandega.yaml >.lab/current.yaml
+  tools python3 scripts/release.py .lab/current.yaml current
 }
 
 cluster() {
@@ -176,7 +183,7 @@ cluster() {
       kubectl label --local -f - argocd.argoproj.io/secret-type=repository -o yaml | kubectl apply -f - >/dev/null
     kubectl apply -f deploy/lab/project.yaml
   '
-  smoke version "$(tools python3 -c 'import yaml; print("1.0.0-g" + open("/work/.git/refs/heads/main").read()[:7])')"
+  smoke version "$(current_version)"
   smoke flow
   echo
   echo "Service https://alfandega.localhost:8443/docs   ArgoCD http://localhost:8082   Git http://localhost:3001"
