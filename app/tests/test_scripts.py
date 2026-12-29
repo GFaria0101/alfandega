@@ -2,8 +2,9 @@ import json
 import threading
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-import jfrog
 import pytest
+
+import jfrog
 import release
 
 
