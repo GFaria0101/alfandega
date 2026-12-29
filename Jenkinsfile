@@ -33,11 +33,11 @@ pipeline {
             }
         }
         stage('Publish') {
-            when { branch pattern: 'main|origin/main', comparator: 'REGEXP' }
+            when { branch 'main' }
             steps { script { publish.image(env.VERSION); publish.chart(env.VERSION) } }
         }
         stage('Canary') {
-            when { branch pattern: 'main|origin/main', comparator: 'REGEXP' }
+            when { branch 'main' }
             steps {
                 script {
                     try {
@@ -55,7 +55,7 @@ pipeline {
             }
         }
         stage('Promote') {
-            when { branch pattern: 'main|origin/main', comparator: 'REGEXP' }
+            when { branch 'main' }
             steps {
                 script {
                     publish.promote(env.VERSION)

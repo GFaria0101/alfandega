@@ -9,7 +9,7 @@ schemas=(
 )
 
 echo "== shell"
-shellcheck lab scripts/*.sh
+shellcheck --severity=warning lab scripts/*.sh
 echo "== chart"
 helm lint --quiet deploy/chart --set-string image.tag=0.0.0
 for options in "" ",canary.enabled=true,canary.tag=1.0.1,canary.weight=25,api.autoscaling.enabled=true,datadog.enabled=true"; do

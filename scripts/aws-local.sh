@@ -35,4 +35,4 @@ if unexpected=$(grep -Ev "$known" <<<"$changes" | grep .); then
   exit 1
 fi
 echo "ok  the second plan only has the known gaps of the emulator ($(grep -c . <<<"$changes"))"
-terraform destroy -auto-approve -no-color "${variables[@]}" ${DESTROY_FLAGS:-} | grep -E '^(Destroy|Error)'
+terraform destroy -auto-approve -no-color "${variables[@]}" | grep -E '^(Destroy|Error)'

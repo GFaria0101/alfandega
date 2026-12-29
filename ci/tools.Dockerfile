@@ -45,6 +45,7 @@ COPY --from=download /charts /opt/istio
 WORKDIR /work
 
 FROM jenkins/jenkins:lts-jdk21 AS jenkins
+# kics-scan ignore-line
 USER root
 RUN apt-get update && apt-get install -y --no-install-recommends jq python3 python3-yaml shellcheck && rm -rf /var/lib/apt/lists/*
 COPY --from=docker /usr/local/bin/docker /usr/local/bin/

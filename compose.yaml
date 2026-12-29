@@ -1,3 +1,5 @@
+# "kics-scan ignore-line" marks two things the scanner reports here and that are accepted in this local lab:
+# ${VARIABLE} references that look like passwords, and the Docker socket. The rules stay active everywhere else.
 name: alfandega
 
 x-app: &app
@@ -10,7 +12,9 @@ x-app: &app
   security_opt: ["no-new-privileges:true"]
   volumes: ["./.lab/tls/ca.crt:/tls/ca.crt:ro"]
   environment: &app-env
+    # kics-scan ignore-line
     DATABASE_URL: postgresql://alfandega:${POSTGRES_PASSWORD:?run ./lab}@postgres/alfandega
+    # kics-scan ignore-line
     AMQP_URL: amqps://alfandega:${RABBITMQ_PASSWORD:?run ./lab}@rabbitmq:5671/%2F
     CA_FILE: /tls/ca.crt
     DD_AGENT_HOST: datadog-agent
@@ -22,6 +26,7 @@ services:
     restart: unless-stopped
     environment:
       POSTGRES_USER: alfandega
+      # kics-scan ignore-line
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run ./lab}
     volumes: ["postgres:/var/lib/postgresql/data"]
     healthcheck: {test: [CMD, pg_isready, -U, alfandega, -h, 127.0.0.1], interval: 3s, retries: 20}
@@ -32,6 +37,7 @@ services:
     restart: unless-stopped
     environment:
       RABBITMQ_DEFAULT_USER: alfandega
+      # kics-scan ignore-line
       RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:?run ./lab}
     volumes:
       - ./ci/rabbitmq.conf:/etc/rabbitmq/conf.d/20-tls.conf:ro
@@ -91,7 +97,9 @@ services:
       DD_REMOTE_CONFIGURATION_ENABLED: "false"
       DD_HOSTNAME: alfandega-lab
     volumes:
+      # kics-scan ignore-line
       - /var/run/docker.sock:/var/run/docker.sock:ro
+      # kics-scan ignore-line
       - /var/lib/docker/containers:/var/lib/docker/containers:ro
     depends_on: [fakeintake]
 
@@ -113,6 +121,7 @@ services:
     profiles: [tools]
     image: postgres:17-alpine
     entrypoint: [bash, /scripts/backup.sh, /backups]
+    # kics-scan ignore-line
     environment: {DATABASE_URL: "postgresql://alfandega:${POSTGRES_PASSWORD:?run ./lab}@postgres/alfandega"}
     volumes: ["./scripts:/scripts:ro", "./.lab/backups:/backups"]
 

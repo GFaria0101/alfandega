@@ -3,6 +3,7 @@
 #
 # In April 2026 malicious images were published in the official checkmarx/kics repository. So the image is pinned
 # by digest, gets no network, and receives a copy of the tracked files instead of a mount of the working folder.
+# Needs docker, git, helm and jq: run it with ./lab kics.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -11,7 +12,11 @@ name=alfandega-kics-$$
 trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
 
 docker create --name "$name" --network none "$image" scan --ci --path /src --config /src/ci/kics.yaml >/dev/null
-git ls-files -z | tar --null -T - --transform 's,^,src/,' -cf - | docker cp - "$name:/"
+# Templates are not YAML until they are rendered, so the scan gets the result.
+rendered=$(mktemp -d)
+helm template alfandega deploy/chart --namespace alfandega --set image.tag=1.0.0 >"$rendered/chart.yaml"
+tar -C "$rendered" --transform 's,^\.,src/rendered,' -cf - ./chart.yaml | docker cp - "$name:/"
+git ls-files -z -- ':!deploy/chart' | tar --null -T - --transform 's,^,src/,' -cf - | docker cp - "$name:/"
 status=0
 docker start -a "$name" || status=$?
 mkdir -p reports

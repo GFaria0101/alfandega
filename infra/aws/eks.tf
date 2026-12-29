@@ -15,7 +15,7 @@ resource "aws_eks_cluster" "main" {
   name                      = local.name
   role_arn                  = aws_iam_role.cluster.arn
   version                   = var.kubernetes_version
-  enabled_cluster_log_types = ["api", "audit", "authenticator"]
+  enabled_cluster_log_types = ["api", "audit", "authenticator", "controllerManager", "scheduler"]
 
   vpc_config {
     subnet_ids              = [for subnet in aws_subnet.private : subnet.id]

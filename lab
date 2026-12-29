@@ -8,6 +8,7 @@
 #   ./lab sonar                    SonarQube (about 2 GB of memory; before "jenkins" to include it in the pipeline)
 #   ./lab push                     send the current commit to the lab's Git server, which starts the pipeline
 #   ./lab smoke                    end-to-end checks through the Istio gateway
+#   ./lab mesh                     prove that the Istio policies refuse what they should
 #   ./lab aws                      apply infra/aws against a local AWS emulator, then destroy it
 #   ./lab test | lint | groovy | kics | certs
 #   ./lab tools COMMAND...         run a command in the tools image, for example: ./lab tools kubectl get pods -A
@@ -17,7 +18,6 @@ cd "$(dirname "$0")"
 
 export MSYS_NO_PATHCONV=1
 root=$(pwd -W 2>/dev/null || pwd)
-config=http://gitea.alfandega.test:3000/lab
 
 log() { printf '\n\033[1m== %s\033[0m\n' "$*"; }
 app() { docker compose "$@"; }
@@ -46,7 +46,7 @@ build_tools() { docker build --quiet --target tools --tag alfandega-tools:dev -f
 tools() {
   docker run --rm -i --network "${TOOLS_NETWORK:-kind}" \
     -v "$root:/work" -v /var/run/docker.sock:/var/run/docker.sock -v alfandega-kube:/root/.kube \
-    -e AWS_ENDPOINT_URL -e DESTROY_FLAGS -e API_KEY -e POSTGRES_PASSWORD -e RABBITMQ_PASSWORD -e GITEA_PASSWORD \
+    -e AWS_ENDPOINT_URL -e API_KEY -e POSTGRES_PASSWORD -e RABBITMQ_PASSWORD -e GITEA_PASSWORD \
     alfandega-tools:dev "$@"
 }
 
@@ -246,7 +246,7 @@ case $command in
   lint) build_tools; TOOLS_NETWORK=bridge tools scripts/lint-infra.sh ;;
   groovy) docker run --rm -v "$root/ci/library:/src:ro" -v alfandega-maven:/root/.m2 maven:3-eclipse-temurin-21 \
     bash -c 'cp -r /src /tmp/library && cd /tmp/library && mvn --batch-mode --quiet test && echo "ok  shared library"' ;;
-  kics) scripts/kics.sh ;;
+  kics) build_tools; TOOLS_NETWORK=bridge tools scripts/kics.sh ;;
   certs) bash scripts/certs.sh check ;;
   aws) aws_emulator "$@" ;;
   cluster) prepare; app build --quiet tests; cluster ;;
@@ -258,6 +258,7 @@ case $command in
     ;;
   push) prepare; push "$@" ;;
   smoke) prepare; smoke "${@:-flow}" ;;
+  mesh) prepare; tools scripts/mesh-check.sh ;;
   tools) prepare >/dev/null; tools "$@" ;;
   destroy)
     prepare
@@ -266,5 +267,5 @@ case $command in
     servers --profile jenkins --profile sonar down --volumes
     docker volume rm -f alfandega-kube alfandega-maven >/dev/null
     ;;
-  *) sed -n '2,19p' "$0" ;;
+  *) sed -n '2,20p' "$0" ;;
 esac

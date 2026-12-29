@@ -1,3 +1,5 @@
+# "kics-scan ignore-line" marks two things the scanner reports here and that are accepted in this local lab:
+# ${VARIABLE} references that look like passwords, and the Docker socket. The rules stay active everywhere else.
 # CI/CD servers of the lab. They share the "kind" network with the cluster.
 name: alfandega-ci
 
@@ -33,7 +35,9 @@ services:
     build: {context: ., dockerfile: tools.Dockerfile, target: jenkins}
     restart: unless-stopped
     environment:
+      # kics-scan ignore-line
       JENKINS_PASSWORD: ${JENKINS_PASSWORD:?run ./lab}
+      # kics-scan ignore-line
       GITEA_PASSWORD: ${GITEA_PASSWORD:?run ./lab}
       API_KEY: ${API_KEY:?run ./lab}
       SONAR_HOST_URL:
@@ -43,6 +47,7 @@ services:
       CX_BASE_URI:
       CX_APIKEY:
     volumes:
+      # kics-scan ignore-line
       - /var/run/docker.sock:/var/run/docker.sock
       - ../.lab/tls/ca.crt:/tls/ca.crt:ro
       - jenkins:/var/jenkins_home
