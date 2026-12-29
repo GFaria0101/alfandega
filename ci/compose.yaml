@@ -44,6 +44,7 @@ services:
       SONAR_TOKEN:
       JFROG_URL:
       JFROG_TOKEN:
+      JFROG_USER:
       CX_BASE_URI:
       CX_APIKEY:
     volumes:

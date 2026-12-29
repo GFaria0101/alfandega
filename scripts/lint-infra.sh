@@ -16,6 +16,8 @@ for options in "" ",canary.enabled=true,canary.tag=1.0.1,canary.weight=25,api.au
   helm template alfandega deploy/chart --namespace alfandega --set "image.tag=1.0.0$options" |
     kubeconform -strict -summary "${schemas[@]}"
 done
+helm template alfandega deploy/chart --namespace alfandega -f deploy/values-aws.yaml --set image.tag=1.0.0 |
+  kubeconform -strict -summary "${schemas[@]}"
 if helm template alfandega deploy/chart --set image.tag=latest >/dev/null 2>&1; then
   echo "the chart must refuse the tag latest" >&2
   exit 1

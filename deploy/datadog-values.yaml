@@ -1,0 +1,8 @@
+# Datadog agent for a real account: helm install datadog datadog/datadog -n datadog -f deploy/datadog-values.yaml
+# The secret "datadog" holds "api-key". The lab uses the same agent in compose.yaml, with a local intake.
+datadog:
+  apiKeyExistingSecret: datadog
+  site: datadoghq.eu
+  logs: {enabled: true}  # only pods with an ad.datadoghq.com annotation
+  dogstatsd: {useHostPort: true, nonLocalTraffic: true}
+  apm: {portEnabled: false, socketEnabled: false}

@@ -16,9 +16,12 @@ jenkins:
           - {key: CONFIG_REPOSITORY, value: "http://gitea.alfandega.test:3000/lab/alfandega-config.git"}
           - {key: GATEWAY_NODE, value: "alfandega-control-plane"}
           - {key: CA_FILE, value: "/tls/ca.crt"}
+          # Only for a registry with a private CA, like the one in the lab.
+          - {key: REGISTRY_CA_FILE, value: "/tls/ca.crt"}
           - {key: DOCKER_NETWORK, value: "kind"}
           - {key: SONAR_HOST_URL, value: "${SONAR_HOST_URL:-}"}
           - {key: JFROG_URL, value: "${JFROG_URL:-}"}
+          - {key: JFROG_USER, value: "${JFROG_USER:-}"}
           - {key: CX_BASE_URI, value: "${CX_BASE_URI:-}"}
 
 credentials:

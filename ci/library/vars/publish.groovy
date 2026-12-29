@@ -1,5 +1,6 @@
 /** Publish the image and the chart with the same version. The registry may be JFrog or any other OCI registry. */
 def image(String version) {
+    login()
     withEnv(["VERSION=${version}"]) {
         sh '''
             docker build --quiet --target runtime --build-arg "VERSION=$VERSION" --tag "$REGISTRY_PUSH/alfandega:$VERSION" .
@@ -12,7 +13,21 @@ def chart(String version) {
     withEnv(["VERSION=${version}"]) {
         sh '''
             helm package deploy/chart --version "$VERSION" --app-version "$VERSION" --destination reports
-            helm push "reports/alfandega-$VERSION.tgz" "oci://$REGISTRY_PULL/charts" --ca-file "$CA_FILE"
+            helm push "reports/alfandega-$VERSION.tgz" "oci://$REGISTRY_PULL/charts" ${REGISTRY_CA_FILE:+--ca-file "$REGISTRY_CA_FILE"}
+        '''
+    }
+}
+
+/** The registry of the lab has no users. JFrog does, and Helm reads the same login. */
+private login() {
+    if (!env.JFROG_URL) {
+        return
+    }
+    withCredentials([string(credentialsId: 'jfrog', variable: 'JFROG_TOKEN')]) {
+        sh '''
+            for registry in "${REGISTRY_PUSH%%/*}" "${REGISTRY_PULL%%/*}"; do
+                printf %s "$JFROG_TOKEN" | docker login --username "$JFROG_USER" --password-stdin "$registry"
+            done
         '''
     }
 }

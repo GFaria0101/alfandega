@@ -71,6 +71,15 @@ class StepsTest extends BasePipelineTest {
     }
 
     @Test
+    void logsInOnlyToJfrogAndNeverWritesTheToken() {
+        step('publish').image('1.0.7')
+        assertFalse(shell().any { it.contains('docker login') })
+        binding.setVariable('env', [JFROG_URL: 'https://example.jfrog.io/artifactory'])
+        step('publish').image('1.0.7')
+        assertTrue(shell().any { it.contains('"$JFROG_TOKEN" | docker login') })
+    }
+
+    @Test
     void smokeAsksForTheCanaryOnlyWhenTold() {
         step('smoke').call(['flow'])
         assertTrue(environments.contains('EXTRA_HEADER='))

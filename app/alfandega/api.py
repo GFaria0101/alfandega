@@ -90,9 +90,8 @@ def create_app(settings: config.Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI):
-        pool.open()
-        yield
-        pool.close()
+        with pool:
+            yield
 
     app = FastAPI(title="Alfândega API", lifespan=lifespan, redoc_url=None)
     app.state.settings = settings

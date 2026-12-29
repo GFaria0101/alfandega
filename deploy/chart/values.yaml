@@ -13,13 +13,13 @@ datadog:
 api:
   replicas: 2
   autoscaling: {enabled: false, maxReplicas: 6}
-  resources: {requests: {cpu: 50m, memory: 80Mi}, limits: {memory: 192Mi}}
+  resources: {requests: {cpu: 50m, memory: 80Mi, ephemeral-storage: 32Mi}, limits: {memory: 192Mi, ephemeral-storage: 128Mi}}
 worker:
   replicas: 1
-  resources: {requests: {cpu: 50m, memory: 60Mi}, limits: {memory: 160Mi}}
+  resources: {requests: {cpu: 50m, memory: 60Mi, ephemeral-storage: 32Mi}, limits: {memory: 160Mi, ephemeral-storage: 128Mi}}
 relay:
   replicas: 1
-  resources: {requests: {cpu: 25m, memory: 60Mi}, limits: {memory: 160Mi}}
+  resources: {requests: {cpu: 25m, memory: 60Mi, ephemeral-storage: 32Mi}, limits: {memory: 160Mi, ephemeral-storage: 128Mi}}
 
 # Second version of the API. It gets "weight" percent of the traffic, plus every
 # request that carries the header "x-canary: always".

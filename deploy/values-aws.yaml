@@ -1,0 +1,13 @@
+# Differences between the lab and AWS. The secret "alfandega" comes from External Secrets:
+#   DATABASE_URL  postgresql://...@<database_endpoint>/alfandega?sslmode=verify-full&sslrootcert=system
+#   AMQP_URL      amqps://...@<broker_endpoint>/%2F
+image:
+  repository: example.jfrog.io/docker-prod-local/alfandega
+env: production
+caConfigMap: ""  # Amazon MQ uses a public certificate
+datadog: {enabled: true}
+api:
+  replicas: 3
+  autoscaling: {enabled: true, maxReplicas: 12}
+worker: {replicas: 3}
+istio: {host: alfandega.example.com}
