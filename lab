@@ -7,6 +7,7 @@
 #   ./lab jenkins                  Jenkins, with the pipeline already configured (after "cluster")
 #   ./lab sonar                    SonarQube (about 2 GB of memory; before "jenkins" to include it in the pipeline)
 #   ./lab push                     send the current commit to the lab's Git server, which starts the pipeline
+#   ./lab deploy VERSION           go back (or forward) to a published version
 #   ./lab smoke                    end-to-end checks through the Istio gateway
 #   ./lab mesh                     prove that the Istio policies refuse what they should
 #   ./lab aws                      apply infra/aws against a local AWS emulator, then destroy it
@@ -189,6 +190,17 @@ cluster() {
   echo "Service https://alfandega.localhost:8443/docs   ArgoCD http://localhost:8082   Git http://localhost:3001"
 }
 
+# Rollback, or any other published version, without the pipeline.
+deploy() {
+  tools bash -euo pipefail -c '
+    git clone --quiet "http://lab:$GITEA_PASSWORD@gitea.alfandega.test:3000/lab/alfandega-config.git" /tmp/config
+    python3 scripts/release.py /tmp/config/apps/alfandega.yaml deploy "$1"
+    git -C /tmp/config -c user.name=lab -c user.email=lab@alfandega.test commit --quiet --all -m "deploy $1 by hand"
+    git -C /tmp/config push --quiet
+  ' _ "$1"
+  smoke version "$1"
+}
+
 # As a client outside the cluster: through the gateway, checking its certificate.
 smoke() {
   local address
@@ -257,6 +269,7 @@ case $command in
     echo "Jenkins http://localhost:8085 (admin, JENKINS_PASSWORD from .env)"
     ;;
   push) prepare; push "$@" ;;
+  deploy) prepare; deploy "${1:?which version?}" ;;
   smoke) prepare; smoke "${@:-flow}" ;;
   mesh) prepare; tools scripts/mesh-check.sh ;;
   tools) prepare >/dev/null; tools "$@" ;;
@@ -267,5 +280,5 @@ case $command in
     servers --profile jenkins --profile sonar down --volumes
     docker volume rm -f alfandega-kube alfandega-maven >/dev/null
     ;;
-  *) sed -n '2,20p' "$0" ;;
+  *) sed -n '2,21p' "$0" ;;
 esac

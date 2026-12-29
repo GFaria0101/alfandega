@@ -36,7 +36,7 @@ No data at all is also reported here, because the relay is what measures the out
 
 **More than 2% of the requests fail.**
 
-1. Compare the `version` tags. If only the canary fails, revert the last commit of the config repository.
+1. Compare the `version` tags. If only the canary fails, go back to the stable version as in step 3.
 2. HTTP 503 from every version means that the database is unreachable: `/readyz` confirms it.
-3. If it started with a promotion, `git revert` that commit in the config repository. ArgoCD applies it in about 30
-   seconds. Migrations are not undone, which is why they must work with the previous version.
+3. If it started with a promotion, go back: `./lab deploy <previous version>`. The commit message of the promotion
+   has the previous version. Reverting that commit is not enough: it would only bring back the canary. Migrations are not undone, which is why they must work with the previous version.
