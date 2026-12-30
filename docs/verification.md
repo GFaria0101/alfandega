@@ -44,3 +44,4 @@ Last run on 2026-12-29, on Windows 11 with Docker Desktop (7.6 GB of memory for 
 - **The first run on GitHub Actions failed in three jobs that passed on the laptop.** The readiness check of RabbitMQ
   ran as root and, on a fast machine, created the Erlang cookie before the server, which then could not read it. Git
   refused a repository that belongs to another user, and the lab's Git server refused a push from a shallow clone.
+  One script had no execute permission in Git, which Windows does not show.
