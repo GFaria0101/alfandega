@@ -33,6 +33,8 @@ services:
 
   rabbitmq:
     image: rabbitmq:4-management-alpine
+    # Not root: otherwise an early health check creates the Erlang cookie and the server cannot read it.
+    user: rabbitmq
     hostname: rabbitmq
     restart: unless-stopped
     environment:

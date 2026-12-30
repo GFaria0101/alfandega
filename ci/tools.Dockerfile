@@ -42,6 +42,8 @@ COPY --from=docker /usr/local/libexec/docker/cli-plugins /usr/local/libexec/dock
 COPY --from=download /out/ /usr/local/bin/
 # The public Istio chart repository answers 403 since its Google Cloud project was deleted. The release has the same charts.
 COPY --from=download /charts /opt/istio
+# On Linux the mounted repository belongs to the user of the host, not to root, and Git refuses it.
+RUN git config --system --add safe.directory /work
 WORKDIR /work
 
 FROM jenkins/jenkins:lts-jdk21 AS jenkins

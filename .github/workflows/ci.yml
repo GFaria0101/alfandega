@@ -34,6 +34,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v5
+        with: {fetch-depth: 0} # the lab's Git server refuses a push from a shallow clone
       - run: ./lab cluster
       - run: ./lab mesh
       - if: failure()

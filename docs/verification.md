@@ -41,3 +41,6 @@ Last run on 2026-12-29, on Windows 11 with Docker Desktop (7.6 GB of memory for 
   leaving it. That is why `./lab deploy` exists.
 - **The Istio chart repository answers 403,** because its Google Cloud project was deleted. The charts now come from the
   official release on GitHub, checked against its checksum.
+- **The first run on GitHub Actions failed in three jobs that passed on the laptop.** The readiness check of RabbitMQ
+  ran as root and, on a fast machine, created the Erlang cookie before the server, which then could not read it. Git
+  refused a repository that belongs to another user, and the lab's Git server refused a push from a shallow clone.
